@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stock Balance</title>
+<meta name="claude:search" content="Stock balance app for construction site materials. Track opening stock, received and consumed quantities per material, with automatic balances, monthly carry-forward, CSV export and sharing. Mobile-friendly inventory tracker.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f6feb">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+:root{--bg:#f4f6f9;--card:#fff;--tx:#14181f;--mut:#667085;--pri:#1f6feb;--ok:#13795b;--bad:#c0392b;--bd:#e2e6ec}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1318;--card:#1a2029;--tx:#eef1f5;--mut:#98a2b3;--pri:#5b9bff;--ok:#3ccf9b;--bad:#ff7a6b;--bd:#2b3441}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font:16px system-ui,sans-serif;background:var(--bg);color:var(--tx);padding-bottom:90px}
+header{position:sticky;top:0;z-index:5;background:var(--pri);color:#fff;padding:10px 12px;padding-top:calc(10px + env(safe-area-inset-top,0px))}
+header h1{font-size:18px;margin:0 0 8px}
+.row{display:flex;gap:8px;align-items:center}
+.mon{flex:1;text-align:center;font-weight:600;font-size:17px}
+button{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:var(--pri);color:#fff;cursor:pointer}
+header button{background:rgba(255,255,255,.2)}
+button.sec{background:var(--bg);color:var(--tx);border:1px solid var(--bd)}
+button.rec{background:var(--ok)}button.con{background:var(--bad)}
+input,select{font:inherit;width:100%;padding:11px;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--tx)}
+.wrap{padding:12px;max-width:640px;margin:auto}
+.stats{display:flex;gap:8px;margin:10px 0}
+.stat{flex:1;background:var(--card);border-radius:12px;padding:10px;text-align:center;border:1px solid var(--bd)}
+.stat b{display:block;font-size:20px}.stat span{font-size:12px;color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;margin:10px 0}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.name{font-weight:600;font-size:17px}
+.bal{font-size:22px;font-weight:700;text-align:right}.bal small{font-size:13px;color:var(--mut);font-weight:400}
+.bal.low{color:var(--bad)}
+.nums{display:flex;gap:6px;margin:8px 0;font-size:13px;color:var(--mut)}
+.nums div{flex:1;background:var(--bg);border-radius:8px;padding:6px;text-align:center}
+.nums b{display:block;color:var(--tx);font-size:15px}
+.acts{display:flex;gap:8px}.acts button{flex:1}
+.fab{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));border-radius:28px;padding:14px 20px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:flex-end;justify-content:center;z-index:20}
+.modal.on{display:flex}
+.sheet{background:var(--card);width:100%;max-width:640px;border-radius:18px 18px 0 0;padding:16px;max-height:88vh;overflow:auto;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+.sheet h2{margin:0 0 12px;font-size:18px}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+.log{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--bd);font-size:14px}
+.log .p{color:var(--ok);font-weight:600}.log .m{color:var(--bad);font-weight:600}
+.log button{padding:4px 10px;font-size:13px}
+.empty{text-align:center;color:var(--mut);padding:30px}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;display:none;z-index:30}
+</style>
+</head>
+<body>
+<header>
+  <h1>📦 Stock Balance</h1>
+  <div class="row">
+    <button id="prev">‹</button>
+    <div class="mon" id="monLabel"></div>
+    <button id="next">›</button>
+    <button id="menuBtn">⋮</button>
+  </div>
+</header>
+<div class="wrap">
+  <input id="search" placeholder="Search material…" style="margin-top:4px">
+  <div class="stats">
+    <div class="stat"><b id="sItems">0</b><span>Materials</span></div>
+    <div class="stat"><b id="sRec">0</b><span>Received entries</span></div>
+    <div class="stat"><b id="sCon">0</b><span>Consumed entries</span></div>
+  </div>
+  <div id="list"></div>
+</div>
+<button class="fab" id="addItem">+ Material</button>
+
+<!-- movement modal -->
+<div class="modal" id="mvModal"><div class="sheet">
+  <h2 id="mvTitle"></h2>
+  <label>Quantity</label><input id="mvQty" type="number" inputmode="decimal" min="0" step="any">
+  <label>Date</label><input id="mvDate" type="date">
+  <label>Note (optional)</label><input id="mvNote" placeholder="e.g. supplier, location used">
+  <div class="acts" style="margin-top:14px"><button class="sec" data-close>Cancel</button><button id="mvSave">Save</button></div>
+</div></div>
+
+<!-- item modal -->
+<div class="modal" id="itModal"><div class="sheet">
+  <h2 id="itTitle">Material</h2>
+  <label>Description</label><input id="itName">
+  <label>Unit</label><input id="itUnit" list="units" placeholder="No., bag, bundle, pcs…">
+  <datalist id="units"><option>No.</option><option>bag</option><option>bundle</option><option>pcs</option><option>kg</option><option>m</option><option>m3</option></datalist>
+  <label>Opening stock</label><input id="itOpen" type="number" inputmode="decimal" step="any">
+  <label>Low-stock alert at (optional)</label><input id="itLow" type="number" inputmode="decimal" step="any">
+  <div id="histBox"><label>History this month</label><div id="hist"></div></div>
+  <div class="acts" style="margin-top:14px"><button class="sec" id="itDel" style="color:var(--bad)">Delete</button><button class="sec" data-close>Cancel</button><button id="itSave">Save</button></div>
+</div></div>
+
+<!-- menu modal -->
+<div class="modal" id="menuModal"><div class="sheet">
+  <h2>Menu</h2>
+  <div style="display:grid;gap:10px">
+    <button id="mShare">Share balance summary</button>
+    <button id="mCsv">Export month as CSV (Excel)</button>
+    <button id="mNext">Start next month (carry balances forward)</button>
+    <button id="mBackup" class="sec">Backup all data (JSON)</button>
+    <button id="mRestore" class="sec">Restore from backup</button>
+    <button class="sec" data-close>Close</button>
+  </div>
+  <input type="file" id="file" accept=".json" hidden>
+</div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const KEY='stockBalanceV1';
+const $=s=>document.querySelector(s);
+const uid=()=>Math.random().toString(36).slice(2,9);
+const MN=['January','February','March','April','May','June','July','August','September','October','November','December'];
+
+// Seed data taken from the uploaded balance sheet (Dec 2026)
+const seed=()=>({cur:'2026-12',months:{'2026-12':{items:[
+ ['nail 12','No.',31],['nail 10','No.',21],['nail 9','No.',27],['nail 7','No.',12],
+ ['black wire for carp','bundle',0],['black wire for rebar','bundle',3],['cement','bag',58],
+ ['purllin','bundle',0],['plawood','pcs',0],['ø8','bundle',0],['ø10','bundle',0],
+ ['ø12','bundle',0],['ø14','bundle',0],['ø16','bundle',0],['ø20','bundle',0]
+].map(([name,unit,open])=>({id:uid(),name,unit,open,low:null,log:[]}))}}});
+
+let db;
+try{db=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!db||!db.months)db=seed();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){toast('Could not save – storage full?')}};
+const month=()=>db.months[db.cur]||(db.months[db.cur]={items:[]});
+const sum=(it,t)=>it.log.filter(l=>l.t===t).reduce((a,l)=>a+l.q,0);
+const bal=it=>it.open+sum(it,'r')-sum(it,'c');
+const fmt=n=>Math.round(n*1000)/1000;
+const label=k=>{const[y,m]=k.split('-');return MN[m-1]+' '+y};
+const shift=(k,d)=>{let[y,m]=k.split('-').map(Number);m+=d;while(m>12){m-=12;y++}while(m<1){m+=12;y--}return y+'-'+String(m).padStart(2,'0')};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',2200)}
+
+function render(){
+  $('#monLabel').textContent=label(db.cur);
+  const q=$('#search').value.trim().toLowerCase();
+  const items=month().items;
+  $('#sItems').textContent=items.length;
+  $('#sRec').textContent=items.reduce((a,i)=>a+i.log.filter(l=>l.t==='r').length,0);
+  $('#sCon').textContent=items.reduce((a,i)=>a+i.log.filter(l=>l.t==='c').length,0);
+  const shown=items.filter(i=>i.name.toLowerCase().includes(q));
+  $('#list').innerHTML=shown.length?shown.map((it,n)=>{
+    const b=bal(it),low=it.low!=null&&b<=it.low;
+    return `<div class="card" data-id="${it.id}">
+      <div class="top"><div class="name" data-edit="${it.id}">${items.indexOf(it)+1}. ${esc(it.name)} ✎</div>
+      <div class="bal ${low?'low':''}">${fmt(b)} <small>${esc(it.unit)}</small></div></div>
+      <div class="nums"><div><b>${fmt(it.open)}</b>Opening</div><div><b>${fmt(sum(it,'r'))}</b>Received</div><div><b>${fmt(sum(it,'c'))}</b>Consumed</div></div>
+      <div class="acts"><button class="rec" data-mv="r" data-id="${it.id}">+ Received</button><button class="con" data-mv="c" data-id="${it.id}">− Consumed</button></div>
+    </div>`}).join(''):'<div class="empty">No materials found.</div>';
+  save();
+}
+
+// movement
+let mvCtx=null;
+function openMv(id,t){
+  const it=month().items.find(i=>i.id===id);mvCtx={id,t};
+  $('#mvTitle').textContent=(t==='r'?'Received: ':'Consumed: ')+it.name;
+  $('#mvQty').value='';$('#mvNote').value='';
+  $('#mvDate').value=new Date().toISOString().slice(0,10);
+  $('#mvModal').classList.add('on');setTimeout(()=>$('#mvQty').focus(),100);
+}
+$('#mvSave').onclick=()=>{
+  const q=parseFloat($('#mvQty').value);
+  if(!(q>0))return toast('Enter a quantity');
+  const it=month().items.find(i=>i.id===mvCtx.id);
+  if(mvCtx.t==='c'&&q>bal(it)&&!confirm('Consumed is more than the balance in stock. Save anyway?'))return;
+  it.log.push({id:uid(),t:mvCtx.t,q,d:$('#mvDate').value,n:$('#mvNote').value.trim()});
+  $('#mvModal').classList.remove('on');render();toast('Saved');
+};
+
+// item add/edit
+let edId=null;
+function openItem(id){
+  edId=id;const it=id&&month().items.find(i=>i.id===id);
+  $('#itTitle').textContent=it?'Edit material':'New material';
+  $('#itName').value=it?it.name:'';$('#itUnit').value=it?it.unit:'';
+  $('#itOpen').value=it?it.open:0;$('#itLow').value=it&&it.low!=null?it.low:'';
+  $('#itDel').style.display=it?'':'none';$('#histBox').style.display=it?'':'none';
+  if(it)drawHist(it);
+  $('#itModal').classList.add('on');
+}
+function drawHist(it){
+  const L=[...it.log].sort((a,b)=>(a.d||'').localeCompare(b.d||''));
+  $('#hist').innerHTML=L.length?L.map(l=>`<div class="log"><span>${l.d||''} ${l.n?'· '+esc(l.n):''}</span><span class="${l.t==='r'?'p':'m'}">${l.t==='r'?'+':'−'}${fmt(l.q)}</span><button class="sec" data-dl="${l.id}">✕</button></div>`).join(''):'<div style="color:var(--mut);font-size:14px">No movements yet.</div>';
+}
+$('#hist').onclick=e=>{
+  const id=e.target.dataset.dl;if(!id)return;
+  const it=month().items.find(i=>i.id===edId);
+  it.log=it.log.filter(l=>l.id!==id);drawHist(it);render();
+};
+$('#itSave').onclick=()=>{
+  const name=$('#itName').value.trim();if(!name)return toast('Enter a description');
+  const data={name,unit:$('#itUnit').value.trim(),open:parseFloat($('#itOpen').value)||0,low:$('#itLow').value===''?null:parseFloat($('#itLow').value)};
+  if(edId)Object.assign(month().items.find(i=>i.id===edId),data);
+  else month().items.push({id:uid(),log:[],...data});
+  $('#itModal').classList.remove('on');render();
+};
+$('#itDel').onclick=()=>{
+  if(!confirm('Delete this material and its history for this month?'))return;
+  month().items=month().items.filter(i=>i.id!==edId);
+  $('#itModal').classList.remove('on');render();
+};
+
+// menu actions
+const text=()=>{
+  const it=month().items;
+  return 'Stock balance – '+label(db.cur)+'\n'+it.map(i=>`${i.name} = ${fmt(bal(i))}${i.unit}`).join('\n');
+};
+$('#mShare').onclick=async()=>{
+  const t=text();
+  try{if(navigator.share){await navigator.share({title:'Stock balance',text:t});return}}catch(e){return}
+  try{await navigator.clipboard.writeText(t);toast('Copied to clipboard')}catch(e){prompt('Copy:',t)}
+};
+function download(name,content,type){
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type}));
+  a.download=name;document.body.appendChild(a);a.click();a.remove();
+}
+$('#mCsv').onclick=()=>{
+  const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
+  const rows=[['no','material description','unit','opening stock','received during this month','consumed','balanced total stock']];
+  month().items.forEach((i,n)=>rows.push([n+1,i.name,i.unit,fmt(i.open),fmt(sum(i,'r')),fmt(sum(i,'c')),fmt(bal(i))]));
+  download('stock-balance-'+db.cur+'.csv','\ufeff'+rows.map(r=>r.map(q).join(',')).join('\n'),'text/csv');
+  toast('CSV exported');
+};
+$('#mBackup').onclick=()=>download('stock-backup-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(db),'application/json');
+$('#mRestore').onclick=()=>$('#file').click();
+$('#file').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  const r=new FileReader();r.onload=()=>{
+    try{const d=JSON.parse(r.result);if(!d.months)throw 0;
+      if(confirm('Replace all current data with this backup?')){db=d;$('#menuModal').classList.remove('on');render();toast('Restored')}
+    }catch(x){toast('Invalid backup file')}
+  };r.readAsText(f);e.target.value='';
+};
+$('#mNext').onclick=()=>{
+  const nk=shift(db.cur,1);
+  if(db.months[nk]){db.cur=nk;$('#menuModal').classList.remove('on');return render()}
+  if(!confirm('Create '+label(nk)+' with opening stock = '+label(db.cur)+' balances?'))return;
+  db.months[nk]={items:month().items.map(i=>({id:uid(),name:i.name,unit:i.unit,open:bal(i),low:i.low,log:[]}))};
+  db.cur=nk;$('#menuModal').classList.remove('on');render();toast('New month created');
+};
+
+// wiring
+$('#prev').onclick=()=>{db.cur=shift(db.cur,-1);render()};
+$('#next').onclick=()=>{db.cur=shift(db.cur,1);render()};
+$('#addItem').onclick=()=>openItem(null);
+$('#menuBtn').onclick=()=>$('#menuModal').classList.add('on');
+$('#search').oninput=render;
+$('#list').onclick=e=>{
+  const mv=e.target.closest('[data-mv]');if(mv)return openMv(mv.dataset.id,mv.dataset.mv);
+  const ed=e.target.closest('[data-edit]');if(ed)openItem(ed.dataset.edit);
+};
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('.modal').classList.remove('on'));
+document.querySelectorAll('.modal').forEach(m=>m.onclick=e=>{if(e.target===m)m.classList.remove('on')});
+render();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+</body>
+</html>
